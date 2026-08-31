@@ -14,7 +14,7 @@
     button:disabled { background-color: #ccc !important; cursor: not-allowed; }
     .btn-in { background-color: #06C755; }
     .btn-out { background-color: #555; }
-    #status { margin-top: 14px; font-size: 13px; color: #666; word-break: break-all; }
+    #status { margin-top: 14px; font-size: 13px; color: #d32f2f; word-break: break-all; text-align: left; background: #fafafa; padding: 8px; border-radius: 4px; }
   </style>
 </head>
 <body>
@@ -26,55 +26,57 @@
 
     <button id="btn-in" class="btn-in" onclick="handlePunch('出勤')" disabled>出勤</button>
     <button id="btn-out" class="btn-out" onclick="handlePunch('退勤')" disabled>退勤</button>
-    <p id="status">初期化中...</p>
+    <div id="status">初期化中...</div>
   </div>
-
-  <!-- 裏で送信するための非表示iframe -->
-  <iframe name="hidden_iframe" id="hidden_iframe" style="display:none;"></iframe>
-
-  <!-- GAS宛て送信フォーム -->
-  <form id="punch-form" action="https://script.google.com/macros/s/AKfycbwiXUtcUfOLmI-NwIgV0MuqOFXGWf2etqZyi8tveI7OqI0wP80F8_-KvQFcbKFfBNPj/exec" method="POST" target="hidden_iframe" style="display:none;">
-    <input type="hidden" name="payload" id="form-payload">
-  </form>
 
   <script>
     const LIFF_ID = "2011339020-9RrEJ8Is";
+    const GAS_URL = "https://script.google.com/macros/s/AKfycbwiXUtcUfOLmI-NwIgV0MuqOFXGWf2etqZyi8tveI7OqI0wP80F8_-KvQFcbKFfBNPj/exec";
+
     let globalUserId = "未取得";
 
+    function log(msg) {
+      const el = document.getElementById("status");
+      el.innerText += "\n> " + msg;
+      console.log(msg);
+    }
+
     async function init() {
-      const statusEl = document.getElementById("status");
+      const el = document.getElementById("status");
+      el.innerText = "LIFF初期化開始";
       try {
         await liff.init({ liffId: LIFF_ID });
+        log("LIFF初期化成功");
 
-        // LINEアプリ内からのコンテキスト取得
         const context = liff.getContext();
         if (context && context.userId) {
           globalUserId = context.userId;
+          log("ID取得(context): " + globalUserId.slice(0, 6) + "...");
+        } else if (liff.isLoggedIn()) {
+          try {
+            const profile = await liff.getProfile();
+            globalUserId = profile.userId;
+            log("ID取得(profile): " + globalUserId.slice(0, 6) + "...");
+          } catch(e) {
+            log("ID取得失敗(スキップ)");
+          }
         }
-
-        // 外部ブラウザ対応
-        if (!liff.isInClient() && liff.isLoggedIn()) {
-          const profile = await liff.getProfile();
-          globalUserId = profile.userId;
-        }
-
       } catch (e) {
-        console.warn("Init notice:", e);
+        log("LIFF初期化警告: " + (e.message || e));
       } finally {
         document.getElementById("btn-in").disabled = false;
         document.getElementById("btn-out").disabled = false;
-        statusEl.innerText = "打刻ボタンを押してください";
+        log("準備完了。打刻ボタンを押してください");
       }
     }
     init();
 
     function handlePunch(type) {
-      const statusEl = document.getElementById("status");
       const commentVal = document.getElementById("comment").value.trim();
 
-      statusEl.innerText = "位置情報を取得中...";
       document.getElementById("btn-in").disabled = true;
       document.getElementById("btn-out").disabled = true;
+      log(`[${type}] GPS取得開始...`);
 
       if (!navigator.geolocation) {
         alert("端末の位置情報機能が無効です");
@@ -83,8 +85,9 @@
       }
 
       navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          statusEl.innerText = "打刻データを送信中...";
+        async (pos) => {
+          log("GPS取得成功 (lat:" + pos.coords.latitude.toFixed(3) + ")");
+          log("GASへデータ送信中...");
 
           const data = {
             userId: globalUserId,
@@ -94,22 +97,33 @@
             longitude: pos.coords.longitude
           };
 
-          // フォーム送信でGASへPOST（CORS・通信ハングを完全回避）
-          document.getElementById("form-payload").value = JSON.stringify(data);
-          document.getElementById("punch-form").submit();
+          try {
+            // fetch (no-cors + keepalive) で送信
+            await fetch(GAS_URL, {
+              method: "POST",
+              mode: "no-cors",
+              keepalive: true,
+              headers: { "Content-Type": "text/plain;charset=utf-8" },
+              body: JSON.stringify(data)
+            });
 
-          // 送信直後にアラートを出して閉じる
-          setTimeout(() => {
+            log("送信完了！スプレッドシート反映中");
             alert(`【${type}打刻 完了】\n打刻データを送信しました。`);
+            
             try {
               liff.closeWindow();
             } catch(e) {
+              log("画面閉じ失敗: " + e.message);
               resetButtons();
             }
-          }, 600);
+          } catch (err) {
+            log("送信エラー: " + err.message);
+            alert("送信エラー: " + err.message);
+            resetButtons();
+          }
         },
         (err) => {
-          statusEl.innerText = "位置情報の取得に失敗しました";
+          log("GPS取得エラー: " + err.code + " / " + err.message);
           alert("位置情報のアクセスを許可してください（コード: " + err.code + "）");
           resetButtons();
         },
@@ -120,7 +134,6 @@
     function resetButtons() {
       document.getElementById("btn-in").disabled = false;
       document.getElementById("btn-out").disabled = false;
-      document.getElementById("status").innerText = "打刻ボタンを押してください";
     }
   </script>
 </body>
