@@ -105,7 +105,11 @@
           alert("位置情報のアクセスを許可してください（エラーコード: " + err.code + "）");
           resetButtons();
         },
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+        {
+          enableHighAccuracy: false, // 屋内でも取得しやすいようfalse（またはネットワーク測位併用）
+          timeout: 20000,            // タイムアウトを20秒に延長
+          maximumAge: 60000          // 過去1分以内のキャッシュ位置情報があれば即時利用
+        }
       );
     }
 
