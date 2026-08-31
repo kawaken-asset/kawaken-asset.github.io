@@ -29,56 +29,44 @@
     <p id="status">初期化中...</p>
   </div>
 
+  <!-- 裏で送信するための非表示iframe -->
+  <iframe name="hidden_iframe" id="hidden_iframe" style="display:none;"></iframe>
+
+  <!-- GAS宛て送信フォーム -->
+  <form id="punch-form" action="https://script.google.com/macros/s/AKfycbwiXUtcUfOLmI-NwIgV0MuqOFXGWf2etqZyi8tveI7OqI0wP80F8_-KvQFcbKFfBNPj/exec" method="POST" target="hidden_iframe" style="display:none;">
+    <input type="hidden" name="payload" id="form-payload">
+  </form>
+
   <script>
     const LIFF_ID = "2011339020-9RrEJ8Is";
-    const GAS_URL = "https://script.google.com/macros/s/AKfycbwiXUtcUfOLmI-NwIgV0MuqOFXGWf2etqZyi8tveI7OqI0wP80F8_-KvQFcbKFfBNPj/exec";
+    let globalUserId = "未取得";
 
-    let currentUserId = "未取得";
-
-    async function initLiff() {
+    async function init() {
       const statusEl = document.getElementById("status");
       try {
         await liff.init({ liffId: LIFF_ID });
 
-        // 1. LINEアプリ内か外部ブラウザかを判定
-        if (liff.isInClient()) {
-          // LINEアプリ内: contextまたはDecodedIDTokenから安全に取得
-          const context = liff.getContext();
-          if (context && context.userId) {
-            currentUserId = context.userId;
-          }
-          if (currentUserId === "未取得" && liff.isLoggedIn()) {
-            try {
-              const profile = await liff.getProfile();
-              currentUserId = profile.userId;
-            } catch (e) {
-              console.warn("getProfile failed in client:", e);
-            }
-          }
-        } else {
-          // 外部ブラウザ（PC等）の場合
-          if (!liff.isLoggedIn()) {
-            liff.login();
-            return;
-          }
-          const profile = await liff.getProfile();
-          currentUserId = profile.userId;
+        // LINEアプリ内からのコンテキスト取得
+        const context = liff.getContext();
+        if (context && context.userId) {
+          globalUserId = context.userId;
         }
 
-        // 初期化成功：ボタンを有効化
-        document.getElementById("btn-in").disabled = false;
-        document.getElementById("btn-out").disabled = false;
-        statusEl.innerText = "打刻ボタンを押してください";
+        // 外部ブラウザ対応
+        if (!liff.isInClient() && liff.isLoggedIn()) {
+          const profile = await liff.getProfile();
+          globalUserId = profile.userId;
+        }
 
-      } catch (err) {
-        console.error("LIFF Init Error:", err);
-        // 初期化でエラーが出てもボタンは押せるように解放
+      } catch (e) {
+        console.warn("Init notice:", e);
+      } finally {
         document.getElementById("btn-in").disabled = false;
         document.getElementById("btn-out").disabled = false;
         statusEl.innerText = "打刻ボタンを押してください";
       }
     }
-    initLiff();
+    init();
 
     function handlePunch(type) {
       const statusEl = document.getElementById("status");
@@ -95,48 +83,34 @@
       }
 
       navigator.geolocation.getCurrentPosition(
-        async (pos) => {
+        (pos) => {
           statusEl.innerText = "打刻データを送信中...";
-          
-          // 送信直前にもう一度userIdの取得を試みる（安全策）
-          if (currentUserId === "未取得" && liff.isLoggedIn()) {
-            try {
-              const profile = await liff.getProfile();
-              currentUserId = profile.userId;
-            } catch(e) {}
-          }
 
-          const payload = {
-            userId: currentUserId,
+          const data = {
+            userId: globalUserId,
             type: type,
             comment: commentVal,
             latitude: pos.coords.latitude,
             longitude: pos.coords.longitude
           };
 
-          try {
-            await fetch(GAS_URL, {
-              method: "POST",
-              mode: "no-cors",
-              headers: { "Content-Type": "text/plain" },
-              body: JSON.stringify(payload)
-            });
+          // フォーム送信でGASへPOST（CORS・通信ハングを完全回避）
+          document.getElementById("form-payload").value = JSON.stringify(data);
+          document.getElementById("punch-form").submit();
 
+          // 送信直後にアラートを出して閉じる
+          setTimeout(() => {
             alert(`【${type}打刻 完了】\n打刻データを送信しました。`);
             try {
               liff.closeWindow();
             } catch(e) {
               resetButtons();
             }
-          } catch (err) {
-            alert("送信に失敗しました: " + err.message);
-            resetButtons();
-          }
+          }, 600);
         },
         (err) => {
           statusEl.innerText = "位置情報の取得に失敗しました";
-          const msg = err.code === 3 ? "位置情報の取得がタイムアウトしました。" : "位置情報のアクセスを許可してください（コード: " + err.code + "）";
-          alert(msg);
+          alert("位置情報のアクセスを許可してください（コード: " + err.code + "）");
           resetButtons();
         },
         { enableHighAccuracy: false, timeout: 20000, maximumAge: 60000 }
