@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>勤怠打刻</title>
+  <script charset="utf-8" src="https://static.line-scdn.net/liff/2.22.4/sdk.js"></script>
+  <style>
+    body { font-family: sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; background-color: #f5f5f5; }
+    .card { background: white; padding: 24px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); width: 85%; max-width: 320px; text-align: center; }
+    button { width: 100%; padding: 14px; margin: 8px 0; font-size: 16px; font-weight: bold; border: none; border-radius: 8px; cursor: pointer; color: white; }
+    button:disabled { background-color: #ccc !important; cursor: not-allowed; }
+    .btn-in { background-color: #06C755; }
+    .btn-out { background-color: #555; }
+    #status { margin-top: 16px; font-size: 14px; color: #666; }
+  </style>
+</head>
+<body>
+
+  <div class="card">
+    <h3 id="user-name">読み込み中...</h3>
+    <button id="btn-in" class="btn-in" onclick="handlePunch('出勤')" disabled>出勤打刻</button>
+    <button id="btn-out" class="btn-out" onclick="handlePunch('退勤')" disabled>退勤打刻</button>
+    <p id="status">初期化中...</p>
+  </div>
+
+  <script>
+    const LIFF_ID = "YOUR_LIFF_ID";           // 発行されたLIFF ID
+    const GAS_URL = "YOUR_GAS_WEB_APP_URL";   // GASのウェブアプリURL (.../exec)
+
+    let profile = { userId: "LINE未取得", displayName: "ゲスト" };
+
+    async function main() {
+      try {
+        await liff.init({ liffId: LIFF_ID });
+        if (liff.isLoggedIn()) {
+          profile = await liff.getProfile();
+          document.getElementById("user-name").innerText = `${profile.displayName} さん`;
+        } else {
+          document.getElementById("user-name").innerText = `打刻画面`;
+        }
+      } catch (err) {
+        console.error("LIFF Init Error:", err);
+        document.getElementById("user-name").innerText = `打刻画面`;
+      } finally {
+        document.getElementById("btn-in").disabled = false;
+        document.getElementById("btn-out").disabled = false;
+        document.getElementById("status").innerText = "打刻ボタンを押してください";
+      }
+    }
+    main();
+
+    function handlePunch(type) {
+      const statusEl = document.getElementById("status");
+      statusEl.innerText = "位置情報を取得中...";
+      document.getElementById("btn-in").disabled = true;
+      document.getElementById("btn-out").disabled = true;
+
+      if (!navigator.geolocation) {
+        alert("端末の位置情報機能が無効です");
+        resetButtons();
+        return;
+      }
+
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          statusEl.innerText = "打刻データを送信中...";
+          const payload = {
+            userId: profile.userId,
+            userName: profile.displayName,
+            type: type,
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude
+          };
+
+          try {
+            const response = await fetch(GAS_URL, {
+              method: "POST",
+              headers: { "Content-Type": "text/plain" }, // GAS CORS対策でtext/plain指定
+              body: JSON.stringify(payload)
+            });
+            const result = await response.json();
+            alert(result.message);
+            liff.closeWindow();
+          } catch (err) {
+            alert("送信に失敗しました: " + err);
+            resetButtons();
+          }
+        },
+        (err) => {
+          statusEl.innerText = "位置情報の取得に失敗しました";
+          alert("位置情報のアクセスを許可してください（エラーコード: " + err.code + "）");
+          resetButtons();
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      );
+    }
+
+    function resetButtons() {
+      document.getElementById("btn-in").disabled = false;
+      document.getElementById("btn-out").disabled = false;
+      document.getElementById("status").innerText = "打刻ボタンを押してください";
+    }
+  </script>
+</body>
+</html>
