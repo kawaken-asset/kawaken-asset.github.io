@@ -26,51 +26,59 @@
 
     <button id="btn-in" class="btn-in" onclick="handlePunch('出勤')" disabled>出勤</button>
     <button id="btn-out" class="btn-out" onclick="handlePunch('退勤')" disabled>退勤</button>
-    <p id="status">LINE認証中...</p>
+    <p id="status">初期化中...</p>
   </div>
 
   <script>
     const LIFF_ID = "2011339020-9RrEJ8Is";
     const GAS_URL = "https://script.google.com/macros/s/AKfycbwiXUtcUfOLmI-NwIgV0MuqOFXGWf2etqZyi8tveI7OqI0wP80F8_-KvQFcbKFfBNPj/exec";
 
-    let lineUserId = "";
+    let currentUserId = "未取得";
 
-    async function main() {
+    async function initLiff() {
       const statusEl = document.getElementById("status");
       try {
         await liff.init({ liffId: LIFF_ID });
 
-        // LINEアプリ外（外部ブラウザ）で開かれた場合のログイン処理
-        if (!liff.isLoggedIn()) {
-          liff.login();
-          return;
-        }
-
-        // 1. contextからuserIdの取得を試みる
-        const context = liff.getContext();
-        if (context && context.userId) {
-          lineUserId = context.userId;
-        }
-
-        // 2. 取得できない場合はprofileから取得
-        if (!lineUserId) {
+        // 1. LINEアプリ内か外部ブラウザかを判定
+        if (liff.isInClient()) {
+          // LINEアプリ内: contextまたはDecodedIDTokenから安全に取得
+          const context = liff.getContext();
+          if (context && context.userId) {
+            currentUserId = context.userId;
+          }
+          if (currentUserId === "未取得" && liff.isLoggedIn()) {
+            try {
+              const profile = await liff.getProfile();
+              currentUserId = profile.userId;
+            } catch (e) {
+              console.warn("getProfile failed in client:", e);
+            }
+          }
+        } else {
+          // 外部ブラウザ（PC等）の場合
+          if (!liff.isLoggedIn()) {
+            liff.login();
+            return;
+          }
           const profile = await liff.getProfile();
-          lineUserId = profile.userId;
+          currentUserId = profile.userId;
         }
 
+        // 初期化成功：ボタンを有効化
         document.getElementById("btn-in").disabled = false;
         document.getElementById("btn-out").disabled = false;
         statusEl.innerText = "打刻ボタンを押してください";
 
       } catch (err) {
         console.error("LIFF Init Error:", err);
-        statusEl.innerText = "認証エラー: " + (err.message || JSON.stringify(err));
-        // エラーになっても打刻自体は試せるようにボタンを有効化
+        // 初期化でエラーが出てもボタンは押せるように解放
         document.getElementById("btn-in").disabled = false;
         document.getElementById("btn-out").disabled = false;
+        statusEl.innerText = "打刻ボタンを押してください";
       }
     }
-    main();
+    initLiff();
 
     function handlePunch(type) {
       const statusEl = document.getElementById("status");
@@ -89,8 +97,17 @@
       navigator.geolocation.getCurrentPosition(
         async (pos) => {
           statusEl.innerText = "打刻データを送信中...";
+          
+          // 送信直前にもう一度userIdの取得を試みる（安全策）
+          if (currentUserId === "未取得" && liff.isLoggedIn()) {
+            try {
+              const profile = await liff.getProfile();
+              currentUserId = profile.userId;
+            } catch(e) {}
+          }
+
           const payload = {
-            userId: lineUserId || "未取得",
+            userId: currentUserId,
             type: type,
             comment: commentVal,
             latitude: pos.coords.latitude,
@@ -106,7 +123,11 @@
             });
 
             alert(`【${type}打刻 完了】\n打刻データを送信しました。`);
-            liff.closeWindow();
+            try {
+              liff.closeWindow();
+            } catch(e) {
+              resetButtons();
+            }
           } catch (err) {
             alert("送信に失敗しました: " + err.message);
             resetButtons();
