@@ -19,14 +19,14 @@
 
   <div class="card">
     <h3 id="user-name">読み込み中...</h3>
-    <button id="btn-in" class="btn-in" onclick="handlePunch('出勤')" disabled>出勤打刻</button>
-    <button id="btn-out" class="btn-out" onclick="handlePunch('退勤')" disabled>退勤打刻</button>
+    <button id="btn-in" class="btn-in" onclick="handlePunch('出勤')" disabled>出勤</button>
+    <button id="btn-out" class="btn-out" onclick="handlePunch('退勤')" disabled>退勤</button>
     <p id="status">初期化中...</p>
   </div>
 
   <script>
-    const LIFF_ID = "YOUR_LIFF_ID";           // 発行されたLIFF ID
-    const GAS_URL = "YOUR_GAS_WEB_APP_URL";   // GASのウェブアプリURL (.../exec)
+    const LIFF_ID = "2011339020-9RrEJ8Is";           // 発行されたLIFF ID
+    const GAS_URL = "https://script.google.com/macros/s/AKfycbwiXUtcUfOLmI-NwIgV0MuqOFXGWf2etqZyi8tveI7OqI0wP80F8_-KvQFcbKFfBNPj/exec";   // GASのウェブアプリURL (.../exec)
 
     let profile = { userId: "LINE未取得", displayName: "ゲスト" };
 
