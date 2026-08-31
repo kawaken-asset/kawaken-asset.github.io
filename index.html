@@ -14,7 +14,7 @@
     button:disabled { background-color: #ccc !important; cursor: not-allowed; }
     .btn-in { background-color: #06C755; }
     .btn-out { background-color: #555; }
-    #status { margin-top: 14px; font-size: 13px; color: #666; }
+    #status { margin-top: 14px; font-size: 13px; color: #666; word-break: break-all; }
   </style>
 </head>
 <body>
@@ -22,7 +22,6 @@
   <div class="card">
     <h3>勤怠打刻</h3>
     
-    <!-- 自由コメント入力欄 -->
     <textarea id="comment" placeholder="任意コメント"></textarea>
 
     <button id="btn-in" class="btn-in" onclick="handlePunch('出勤')" disabled>出勤</button>
@@ -37,25 +36,38 @@
     let lineUserId = "";
 
     async function main() {
+      const statusEl = document.getElementById("status");
       try {
         await liff.init({ liffId: LIFF_ID });
-        
-        // ログインしていない場合はログイン画面へリダイレクト
+
+        // LINEアプリ外（外部ブラウザ）で開かれた場合のログイン処理
         if (!liff.isLoggedIn()) {
           liff.login();
           return;
         }
 
-        // LINEプロフィールからユーザーIDを取得
-        const profile = await liff.getProfile();
-        lineUserId = profile.userId;
+        // 1. contextからuserIdの取得を試みる
+        const context = liff.getContext();
+        if (context && context.userId) {
+          lineUserId = context.userId;
+        }
+
+        // 2. 取得できない場合はprofileから取得
+        if (!lineUserId) {
+          const profile = await liff.getProfile();
+          lineUserId = profile.userId;
+        }
 
         document.getElementById("btn-in").disabled = false;
         document.getElementById("btn-out").disabled = false;
-        document.getElementById("status").innerText = "打刻ボタンを押してください";
+        statusEl.innerText = "打刻ボタンを押してください";
+
       } catch (err) {
         console.error("LIFF Init Error:", err);
-        document.getElementById("status").innerText = "認証エラーが発生しました";
+        statusEl.innerText = "認証エラー: " + (err.message || JSON.stringify(err));
+        // エラーになっても打刻自体は試せるようにボタンを有効化
+        document.getElementById("btn-in").disabled = false;
+        document.getElementById("btn-out").disabled = false;
       }
     }
     main();
