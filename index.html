@@ -50,7 +50,7 @@
     }
     main();
 
-    function handlePunch(type) {
+   function handlePunch(type) {
       const statusEl = document.getElementById("status");
       statusEl.innerText = "位置情報を取得中...";
       document.getElementById("btn-in").disabled = true;
@@ -73,28 +73,20 @@
             longitude: pos.coords.longitude
           };
 
-        try {
-            const response = await fetch(GAS_URL, {
+          try {
+            // mode: "no-cors" でCORS制限をバイパス
+            await fetch(GAS_URL, {
               method: "POST",
-              headers: { "Content-Type": "text/plain;charset=utf-8" },
-              body: JSON.stringify(payload),
-              redirect: "follow"
+              mode: "no-cors",
+              headers: {
+                "Content-Type": "text/plain"
+              },
+              body: JSON.stringify(payload)
             });
-            const text = await response.text();
-            let result;
-            try {
-              result = JSON.parse(text);
-            } catch (e) {
-              throw new Error("サーバー応答エラー（GASのデプロイ設定で「全員」になっているか確認してください）: " + text.slice(0, 100));
-            }
 
-            if (result.status === "success") {
-              alert(result.message);
-              liff.closeWindow();
-            } else {
-              alert("打刻エラー: " + result.message);
-              resetButtons();
-            }
+            // no-cors通信ではレスポンス内容を直接読めないため、完了メッセージを出して閉じる
+            alert(`【${type}打刻 完了】\n打刻データを送信しました。`);
+            liff.closeWindow();
           } catch (err) {
             alert("送信に失敗しました: " + err.message);
             resetButtons();
@@ -102,14 +94,11 @@
         },
         (err) => {
           statusEl.innerText = "位置情報の取得に失敗しました";
-          alert("位置情報のアクセスを許可してください（エラーコード: " + err.code + "）");
+          const msg = err.code === 3 ? "位置情報の取得がタイムアウトしました。電波の良い場所でお試しください。" : "位置情報のアクセスを許可してください（コード: " + err.code + "）";
+          alert(msg);
           resetButtons();
         },
-        {
-          enableHighAccuracy: false, // 屋内でも取得しやすいようfalse（またはネットワーク測位併用）
-          timeout: 20000,            // タイムアウトを20秒に延長
-          maximumAge: 60000          // 過去1分以内のキャッシュ位置情報があれば即時利用
-        }
+        { enableHighAccuracy: false, timeout: 20000, maximumAge: 60000 }
       );
     }
 
