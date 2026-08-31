@@ -14,7 +14,7 @@
     button:disabled { background-color: #ccc !important; cursor: not-allowed; }
     .btn-in { background-color: #06C755; }
     .btn-out { background-color: #555; }
-    #status { margin-top: 14px; font-size: 13px; color: #d32f2f; word-break: break-all; text-align: left; background: #fafafa; padding: 8px; border-radius: 4px; }
+    #status { margin-top: 14px; font-size: 13px; color: #333; }
   </style>
 </head>
 <body>
@@ -26,7 +26,7 @@
 
     <button id="btn-in" class="btn-in" onclick="handlePunch('出勤')" disabled>出勤</button>
     <button id="btn-out" class="btn-out" onclick="handlePunch('退勤')" disabled>退勤</button>
-    <div id="status">初期化中...</div>
+    <p id="status">初期化中...</p>
   </div>
 
   <script>
@@ -35,48 +35,37 @@
 
     let globalUserId = "未取得";
 
-    function log(msg) {
-      const el = document.getElementById("status");
-      el.innerText += "\n> " + msg;
-      console.log(msg);
-    }
-
     async function init() {
-      const el = document.getElementById("status");
-      el.innerText = "LIFF初期化開始";
+      const statusEl = document.getElementById("status");
       try {
         await liff.init({ liffId: LIFF_ID });
-        log("LIFF初期化成功");
 
         const context = liff.getContext();
         if (context && context.userId) {
           globalUserId = context.userId;
-          log("ID取得(context): " + globalUserId.slice(0, 6) + "...");
         } else if (liff.isLoggedIn()) {
           try {
             const profile = await liff.getProfile();
             globalUserId = profile.userId;
-            log("ID取得(profile): " + globalUserId.slice(0, 6) + "...");
-          } catch(e) {
-            log("ID取得失敗(スキップ)");
-          }
+          } catch(e) {}
         }
       } catch (e) {
-        log("LIFF初期化警告: " + (e.message || e));
+        console.warn("LIFF init warning:", e);
       } finally {
         document.getElementById("btn-in").disabled = false;
         document.getElementById("btn-out").disabled = false;
-        log("準備完了。打刻ボタンを押してください");
+        statusEl.innerText = "打刻ボタンを押してください";
       }
     }
     init();
 
     function handlePunch(type) {
+      const statusEl = document.getElementById("status");
       const commentVal = document.getElementById("comment").value.trim();
 
+      statusEl.innerText = "位置情報を取得中...";
       document.getElementById("btn-in").disabled = true;
       document.getElementById("btn-out").disabled = true;
-      log(`[${type}] GPS取得開始...`);
 
       if (!navigator.geolocation) {
         alert("端末の位置情報機能が無効です");
@@ -85,45 +74,35 @@
       }
 
       navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-          log("GPS取得成功 (lat:" + pos.coords.latitude.toFixed(3) + ")");
-          log("GASへデータ送信中...");
+        (pos) => {
+          statusEl.innerText = "打刻データを送信中...";
 
-          const data = {
+          // GETパラメータにエンコードして送信（CORS・通信制限を完全回避）
+          const params = new URLSearchParams({
             userId: globalUserId,
             type: type,
             comment: commentVal,
             latitude: pos.coords.latitude,
-            longitude: pos.coords.longitude
-          };
+            longitude: pos.coords.longitude,
+            _t: new Date().getTime()
+          });
 
-          try {
-            // fetch (no-cors + keepalive) で送信
-            await fetch(GAS_URL, {
-              method: "POST",
-              mode: "no-cors",
-              keepalive: true,
-              headers: { "Content-Type": "text/plain;charset=utf-8" },
-              body: JSON.stringify(data)
-            });
+          // Imageビーコン方式で即時送信
+          const beacon = new Image();
+          beacon.src = GAS_URL + "?" + params.toString();
 
-            log("送信完了！スプレッドシート反映中");
+          // 送信後、完了メッセージを出してウィンドウを閉じる
+          setTimeout(() => {
             alert(`【${type}打刻 完了】\n打刻データを送信しました。`);
-            
             try {
               liff.closeWindow();
             } catch(e) {
-              log("画面閉じ失敗: " + e.message);
               resetButtons();
             }
-          } catch (err) {
-            log("送信エラー: " + err.message);
-            alert("送信エラー: " + err.message);
-            resetButtons();
-          }
+          }, 800);
         },
         (err) => {
-          log("GPS取得エラー: " + err.code + " / " + err.message);
+          statusEl.innerText = "位置情報の取得に失敗しました";
           alert("位置情報のアクセスを許可してください（コード: " + err.code + "）");
           resetButtons();
         },
@@ -134,6 +113,7 @@
     function resetButtons() {
       document.getElementById("btn-in").disabled = false;
       document.getElementById("btn-out").disabled = false;
+      document.getElementById("status").innerText = "打刻ボタンを押してください";
     }
   </script>
 </body>
