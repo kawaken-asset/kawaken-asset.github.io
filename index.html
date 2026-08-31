@@ -73,17 +73,30 @@
             longitude: pos.coords.longitude
           };
 
-          try {
+        try {
             const response = await fetch(GAS_URL, {
               method: "POST",
-              headers: { "Content-Type": "text/plain" }, // GAS CORS対策でtext/plain指定
-              body: JSON.stringify(payload)
+              headers: { "Content-Type": "text/plain;charset=utf-8" },
+              body: JSON.stringify(payload),
+              redirect: "follow"
             });
-            const result = await response.json();
-            alert(result.message);
-            liff.closeWindow();
+            const text = await response.text();
+            let result;
+            try {
+              result = JSON.parse(text);
+            } catch (e) {
+              throw new Error("サーバー応答エラー（GASのデプロイ設定で「全員」になっているか確認してください）: " + text.slice(0, 100));
+            }
+
+            if (result.status === "success") {
+              alert(result.message);
+              liff.closeWindow();
+            } else {
+              alert("打刻エラー: " + result.message);
+              resetButtons();
+            }
           } catch (err) {
-            alert("送信に失敗しました: " + err);
+            alert("送信に失敗しました: " + err.message);
             resetButtons();
           }
         },
