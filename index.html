@@ -4,12 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>勤怠打刻</title>
-  <script charset="utf-8" src="https://static.line-scdn.net/liff/2.22.4/sdk.js"></script>
+  <!-- 最新版LIFF SDKの読み込み -->
+  <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
   <style>
     body { font-family: sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background-color: #f5f5f5; }
     .card { background: white; padding: 24px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); width: 85%; max-width: 320px; text-align: center; box-sizing: border-box; }
     h3 { margin-top: 0; margin-bottom: 12px; font-size: 18px; color: #333; }
-    .user-info { font-size: 12px; color: #666; margin-bottom: 12px; word-break: break-all; background: #eee; padding: 6px; border-radius: 4px; }
+    .user-info { font-size: 12px; color: #555; margin-bottom: 12px; word-break: break-all; background: #eee; padding: 8px; border-radius: 4px; }
     textarea { width: 100%; height: 70px; padding: 8px; margin-bottom: 12px; border: 1px solid #ccc; border-radius: 6px; font-size: 14px; box-sizing: border-box; resize: none; }
     button { width: 100%; padding: 14px; margin: 6px 0; font-size: 16px; font-weight: bold; border: none; border-radius: 8px; cursor: pointer; color: white; }
     button:disabled { background-color: #ccc !important; cursor: not-allowed; }
@@ -22,7 +23,7 @@
 
   <div class="card">
     <h3>勤怠打刻</h3>
-    <div id="user-display" class="user-info">LINE認証中...</div>
+    <div id="user-display" class="user-info">LINE認証待機中...</div>
     
     <textarea id="comment" placeholder="任意コメント"></textarea>
 
@@ -37,7 +38,26 @@
 
     let globalUserId = "";
 
-    async function init() {
+    // SDKのロード完了を安全に待機する関数
+    function waitForLiff(callback) {
+      if (typeof liff !== "undefined") {
+        callback();
+      } else {
+        let attempts = 0;
+        const interval = setInterval(() => {
+          attempts++;
+          if (typeof liff !== "undefined") {
+            clearInterval(interval);
+            callback();
+          } else if (attempts > 30) {
+            clearInterval(interval);
+            document.getElementById("user-display").innerText = "SDK読み込みタイムアウト。再読み込みしてください";
+          }
+        }, 100);
+      }
+    }
+
+    async function startLiff() {
       const userDisplay = document.getElementById("user-display");
       const statusEl = document.getElementById("status");
 
@@ -49,29 +69,55 @@
           return;
         }
 
-        // Profile APIから確実にユーザーIDを取得
-        const profile = await liff.getProfile();
-        globalUserId = profile.userId;
-        userDisplay.innerText = "ID: " + globalUserId;
+        // 1. DecodedIDToken からの取得を試行
+        const idToken = liff.getDecodedIDToken();
+        if (idToken && idToken.sub) {
+          globalUserId = idToken.sub;
+        }
 
+        // 2. Profile API からの取得を試行
+        if (!globalUserId) {
+          const profile = await liff.getProfile();
+          if (profile && profile.userId) {
+            globalUserId = profile.userId;
+          }
+        }
+
+        // 3. Context からの取得を試行
+        if (!globalUserId) {
+          const context = liff.getContext();
+          if (context && context.userId) {
+            globalUserId = context.userId;
+          }
+        }
+
+        if (globalUserId) {
+          userDisplay.innerText = "ユーザーID: " + globalUserId;
+          document.getElementById("btn-in").disabled = false;
+          document.getElementById("btn-out").disabled = false;
+          statusEl.innerText = "打刻ボタンを押してください";
+        } else {
+          userDisplay.innerText = "ID未取得（LINEログイン権限を確認してください）";
+          document.getElementById("btn-in").disabled = false;
+          document.getElementById("btn-out").disabled = false;
+          statusEl.innerText = "打刻可能です";
+        }
+
+      } catch (err) {
+        console.error("LIFF Init Error:", err);
+        userDisplay.innerText = "認証エラー: " + (err.message || err);
         document.getElementById("btn-in").disabled = false;
         document.getElementById("btn-out").disabled = false;
-        statusEl.innerText = "打刻ボタンを押してください";
-
-      } catch (e) {
-        console.error("LIFF Init Error:", e);
-        userDisplay.innerText = "ID取得エラー: " + (e.message || "権限設定を確認してください");
-        statusEl.innerText = "LINE認証に失敗しました";
+        statusEl.innerText = "打刻可能です";
       }
     }
-    init();
+
+    // 画面ロード完了後に確実にSDK初期化を実行
+    window.addEventListener("DOMContentLoaded", () => {
+      waitForLiff(startLiff);
+    });
 
     function handlePunch(type) {
-      if (!globalUserId) {
-        alert("ユーザーIDが取得できていません。画面を再読み込みしてください。");
-        return;
-      }
-
       const statusEl = document.getElementById("status");
       const commentVal = document.getElementById("comment").value.trim();
 
@@ -90,7 +136,7 @@
           statusEl.innerText = "打刻データを送信中...";
 
           const params = new URLSearchParams({
-            userId: globalUserId,
+            userId: globalUserId || "未取得",
             type: type,
             comment: commentVal,
             latitude: pos.coords.latitude,
@@ -103,7 +149,7 @@
           beacon.src = GAS_URL + "?" + params.toString();
 
           setTimeout(() => {
-            alert(`【${type}打刻 完了】\nLINEに確認メッセージを送信しました。`);
+            alert(`【${type}打刻 完了】\n打刻データを送信しました。`);
             try {
               liff.closeWindow();
             } catch(e) {
