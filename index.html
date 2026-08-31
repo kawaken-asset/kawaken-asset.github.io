@@ -26,7 +26,7 @@
 
     <button id="btn-in" class="btn-in" onclick="handlePunch('出勤')" disabled>出勤</button>
     <button id="btn-out" class="btn-out" onclick="handlePunch('退勤')" disabled>退勤</button>
-    <p id="status">初期化中...</p>
+    <p id="status">LINE認証中...</p>
   </div>
 
   <script>
@@ -40,17 +40,36 @@
       try {
         await liff.init({ liffId: LIFF_ID });
 
-        const context = liff.getContext();
-        if (context && context.userId) {
-          globalUserId = context.userId;
-        } else if (liff.isLoggedIn()) {
-          try {
-            const profile = await liff.getProfile();
-            globalUserId = profile.userId;
-          } catch(e) {}
+        // 未ログインの場合はログイン処理（外部ブラウザ等の場合）
+        if (!liff.isLoggedIn()) {
+          liff.login();
+          return;
         }
+
+        // 1. IDToken（JWT）のデコード情報から取得（最も確実）
+        const idTokenObj = liff.getDecodedIDToken();
+        if (idTokenObj && idTokenObj.sub) {
+          globalUserId = idTokenObj.sub;
+        }
+
+        // 2. 取得できない場合は Profile API から取得
+        if (globalUserId === "未取得") {
+          const profile = await liff.getProfile();
+          if (profile && profile.userId) {
+            globalUserId = profile.userId;
+          }
+        }
+
+        // 3. 取得できない場合は Context から取得
+        if (globalUserId === "未取得") {
+          const context = liff.getContext();
+          if (context && context.userId) {
+            globalUserId = context.userId;
+          }
+        }
+
       } catch (e) {
-        console.warn("LIFF init warning:", e);
+        console.warn("LIFF Auth notice:", e);
       } finally {
         document.getElementById("btn-in").disabled = false;
         document.getElementById("btn-out").disabled = false;
@@ -74,10 +93,17 @@
       }
 
       navigator.geolocation.getCurrentPosition(
-        (pos) => {
+        async (pos) => {
           statusEl.innerText = "打刻データを送信中...";
 
-          // GETパラメータにエンコードして送信（CORS・通信制限を完全回避）
+          // 未取得時のフォールバック取得
+          if (globalUserId === "未取得") {
+            try {
+              const idToken = liff.getDecodedIDToken();
+              if (idToken && idToken.sub) globalUserId = idToken.sub;
+            } catch(e) {}
+          }
+
           const params = new URLSearchParams({
             userId: globalUserId,
             type: type,
@@ -91,7 +117,6 @@
           const beacon = new Image();
           beacon.src = GAS_URL + "?" + params.toString();
 
-          // 送信後、完了メッセージを出してウィンドウを閉じる
           setTimeout(() => {
             alert(`【${type}打刻 完了】\n打刻データを送信しました。`);
             try {
