@@ -22,10 +22,10 @@
 <body>
 
   <div class="card">
-    <h3>勤怠打刻</h3>
+    <h3>カワケン勤怠報告</h3>
     <div id="user-display" class="user-info">LINE認証待機中...</div>
     
-    <textarea id="comment" placeholder="任意コメント"></textarea>
+    <textarea id="comment" placeholder="オフィス外の場合、コメント必須"></textarea>
 
     <button id="btn-in" class="btn-in" onclick="handlePunch('出勤')" disabled>出勤</button>
     <button id="btn-out" class="btn-out" onclick="handlePunch('退勤')" disabled>退勤</button>
@@ -95,12 +95,12 @@
           userDisplay.innerText = "ユーザーID: " + globalUserId;
           document.getElementById("btn-in").disabled = false;
           document.getElementById("btn-out").disabled = false;
-          statusEl.innerText = "打刻ボタンを押してください";
+          statusEl.innerText = "ボタンを押してください";
         } else {
           userDisplay.innerText = "ID未取得（LINEログイン権限を確認してください）";
           document.getElementById("btn-in").disabled = false;
           document.getElementById("btn-out").disabled = false;
-          statusEl.innerText = "打刻可能です";
+          statusEl.innerText = "送信可能です";
         }
 
       } catch (err) {
@@ -117,59 +117,58 @@
       waitForLiff(startLiff);
     });
 
-    function handlePunch(type) {
-      const statusEl = document.getElementById("status");
+function handlePunch(type) {
       const commentVal = document.getElementById("comment").value.trim();
 
-      statusEl.innerText = "位置情報を取得中...";
       document.getElementById("btn-in").disabled = true;
       document.getElementById("btn-out").disabled = true;
 
+      const sendData = (lat, lng) => {
+        const params = new URLSearchParams({
+          userId: globalUserId || "未取得",
+          type: type,
+          comment: commentVal,
+          latitude: lat,
+          longitude: lng,
+          _t: new Date().getTime()
+        });
+
+        const beacon = new Image();
+        beacon.src = GAS_URL + "?" + params.toString();
+
+        setTimeout(() => {
+          alert(`【${type}送信 完了】\n勤怠データを送信しました。`);
+          try {
+            liff.closeWindow();
+          } catch(e) {
+            resetButtons();
+          }
+        }, 800);
+      };
+
       if (!navigator.geolocation) {
-        alert("端末の位置情報機能が無効です");
-        resetButtons();
+        sendData("", "");
         return;
       }
 
+      // 7秒以内に取れなければ位置情報なしとしてそのまま打刻送信
       navigator.geolocation.getCurrentPosition(
         (pos) => {
-          statusEl.innerText = "打刻データを送信中...";
-
-          const params = new URLSearchParams({
-            userId: globalUserId || "未取得",
-            type: type,
-            comment: commentVal,
-            latitude: pos.coords.latitude,
-            longitude: pos.coords.longitude,
-            _t: new Date().getTime()
-          });
-
-          // Imageビーコン方式で即時送信
-          const beacon = new Image();
-          beacon.src = GAS_URL + "?" + params.toString();
-
-          setTimeout(() => {
-            alert(`【${type}打刻 完了】\n打刻データを送信しました。`);
-            try {
-              liff.closeWindow();
-            } catch(e) {
-              resetButtons();
-            }
-          }, 800);
+          sendData(pos.coords.latitude, pos.coords.longitude);
         },
         (err) => {
-          statusEl.innerText = "位置情報の取得に失敗しました";
-          alert("位置情報のアクセスを許可してください（コード: " + err.code + "）");
-          resetButtons();
+          console.warn("GPS取得失敗:", err);
+          // タイムアウトや取得失敗時でも打刻は通す
+          sendData("", "");
         },
-        { enableHighAccuracy: false, timeout: 20000, maximumAge: 60000 }
+        { enableHighAccuracy: false, timeout: 7000, maximumAge: 60000 }
       );
     }
 
     function resetButtons() {
       document.getElementById("btn-in").disabled = false;
       document.getElementById("btn-out").disabled = false;
-      document.getElementById("status").innerText = "打刻ボタンを押してください";
+      document.getElementById("status").innerText = "ボタンを押してください";
     }
   </script>
 </body>
