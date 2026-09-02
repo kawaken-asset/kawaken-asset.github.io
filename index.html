@@ -123,7 +123,8 @@ function handlePunch(type) {
       document.getElementById("btn-in").disabled = true;
       document.getElementById("btn-out").disabled = true;
 
-      const sendData = (lat, lng) => {
+      // 共通送信処理（位置情報があってもなくても実行）
+      const executeSend = (lat, lng) => {
         const params = new URLSearchParams({
           userId: globalUserId || "未取得",
           type: type,
@@ -137,7 +138,7 @@ function handlePunch(type) {
         beacon.src = GAS_URL + "?" + params.toString();
 
         setTimeout(() => {
-          alert(`【${type}送信 完了】\n勤怠データを送信しました。`);
+          alert(`【${type}打刻 完了】\n打刻データを送信しました。`);
           try {
             liff.closeWindow();
           } catch(e) {
@@ -146,22 +147,28 @@ function handlePunch(type) {
         }, 800);
       };
 
+      // 端末が位置情報非対応の場合
       if (!navigator.geolocation) {
-        sendData("", "");
+        executeSend("", "");
         return;
       }
 
-      // 7秒以内に取れなければ位置情報なしとしてそのまま打刻送信
+      // 位置情報の取得試行
       navigator.geolocation.getCurrentPosition(
         (pos) => {
-          sendData(pos.coords.latitude, pos.coords.longitude);
+          // 成功時：取得した座標で送信
+          executeSend(pos.coords.latitude, pos.coords.longitude);
         },
         (err) => {
-          console.warn("GPS取得失敗:", err);
-          // タイムアウトや取得失敗時でも打刻は通す
-          sendData("", "");
+          console.warn("位置情報取得エラー（フォールバック実行）:", err);
+          // タイムアウトや電波圏外でも打刻自体は失敗させず空文字で送信
+          executeSend("", "");
         },
-        { enableHighAccuracy: false, timeout: 7000, maximumAge: 60000 }
+        {
+          enableHighAccuracy: false, // バッテリー・通信負荷を抑え測位を高速化
+          timeout: 10000,            // 10秒待機
+          maximumAge: 300000         // 直近5分以内のキャッシュ位置情報があれば即時採用
+        }
       );
     }
 
