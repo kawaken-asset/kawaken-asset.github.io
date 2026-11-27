@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>カワケン勤怠報告</title>
+  <!-- 最新版LIFF SDKの読み込み -->
+  <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+  <style>
+    body { font-family: sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background-color: #f5f5f5; }
+    .card { background: white; padding: 24px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); width: 85%; max-width: 320px; text-align: center; box-sizing: border-box; }
+    h3 { margin-top: 0; margin-bottom: 12px; font-size: 18px; color: #333; }
+    .user-info { font-size: 12px; color: #555; margin-bottom: 12px; word-break: break-all; background: #eee; padding: 8px; border-radius: 4px; }
+    textarea { width: 100%; height: 70px; padding: 8px; margin-bottom: 12px; border: 1px solid #ccc; border-radius: 6px; font-size: 14px; box-sizing: border-box; resize: none; }
+    button { width: 100%; padding: 14px; margin: 6px 0; font-size: 16px; font-weight: bold; border: none; border-radius: 8px; cursor: pointer; color: white; }
+    button:disabled { background-color: #ccc !important; cursor: not-allowed; }
+    .btn-in { background-color: #06C755; }
+    .btn-out { background-color: #555; }
+    #status { margin-top: 14px; font-size: 13px; color: #333; }
+  </style>
+</head>
+<body>
+
+  <div class="card">
+    <h3>カワケン勤怠報告</h3>
+    <div id="user-display" class="user-info">LINE認証待機中...</div>
+    
+    <textarea id="comment" placeholder="オフィス外の場合、コメント必須"></textarea>
+
+    <button id="btn-in" class="btn-in" onclick="handlePunch('出勤')" disabled>出勤</button>
+    <button id="btn-out" class="btn-out" onclick="handlePunch('退勤')" disabled>退勤</button>
+    <p id="status">初期化中...</p>
+  </div>
+
+  <script>
+    const LIFF_ID = "2011339020-9RrEJ8Is";
+    const GAS_URL = "https://script.google.com/macros/s/AKfycbwiXUtcUfOLmI-NwIgV0MuqOFXGWf2etqZyi8tveI7OqI0wP80F8_-KvQFcbKFfBNPj/exec";
+
+    let globalUserId = "";
+
+    // SDKのロード完了を安全に待機する関数
+    function waitForLiff(callback) {
+      if (typeof liff !== "undefined") {
+        callback();
+      } else {
+        let attempts = 0;
+        const interval = setInterval(() => {
+          attempts++;
+          if (typeof liff !== "undefined") {
+            clearInterval(interval);
+            callback();
+          } else if (attempts > 30) {
+            clearInterval(interval);
+            document.getElementById("user-display").innerText = "SDK読み込みタイムアウト。再読み込みしてください";
+          }
+        }, 100);
+      }
+    }
+
+    async function startLiff() {
+      const userDisplay = document.getElementById("user-display");
+      const statusEl = document.getElementById("status");
+
+      try {
+        await liff.init({ liffId: LIFF_ID });
+
+        if (!liff.isLoggedIn()) {
+          liff.login();
+          return;
+        }
+
+        // 1. DecodedIDToken からの取得を試行
+        const idToken = liff.getDecodedIDToken();
+        if (idToken && idToken.sub) {
+          globalUserId = idToken.sub;
+        }
+
+        // 2. Profile API からの取得を試行
+        if (!globalUserId) {
+          const profile = await liff.getProfile();
+          if (profile && profile.userId) {
+            globalUserId = profile.userId;
+          }
+        }
+
+        // 3. Context からの取得を試行
+        if (!globalUserId) {
+          const context = liff.getContext();
+          if (context && context.userId) {
+            globalUserId = context.userId;
+          }
+        }
+
+        if (globalUserId) {
+          userDisplay.innerText = "ユーザーID: " + globalUserId;
+          document.getElementById("btn-in").disabled = false;
+          document.getElementById("btn-out").disabled = false;
+          statusEl.innerText = "ボタンを押してください";
+        } else {
+          userDisplay.innerText = "ID未取得（LINEログイン権限を確認してください）";
+          document.getElementById("btn-in").disabled = false;
+          document.getElementById("btn-out").disabled = false;
+          statusEl.innerText = "送信可能です";
+        }
+
+      } catch (err) {
+        console.error("LIFF Init Error:", err);
+        userDisplay.innerText = "認証エラー: " + (err.message || err);
+        document.getElementById("btn-in").disabled = false;
+        document.getElementById("btn-out").disabled = false;
+        statusEl.innerText = "打刻可能です";
+      }
+    }
+
+    // 画面ロード完了後に確実にSDK初期化を実行
+    window.addEventListener("DOMContentLoaded", () => {
+      waitForLiff(startLiff);
+    });
+
+function handlePunch(type) {
+      const commentVal = document.getElementById("comment").value.trim();
+
+      document.getElementById("btn-in").disabled = true;
+      document.getElementById("btn-out").disabled = true;
+
+      // 共通送信処理（位置情報があってもなくても実行）
+      const executeSend = (lat, lng) => {
+        const params = new URLSearchParams({
+          userId: globalUserId || "未取得",
+          type: type,
+          comment: commentVal,
+          latitude: lat,
+          longitude: lng,
+          _t: new Date().getTime()
+        });
+
+        const beacon = new Image();
+        beacon.src = GAS_URL + "?" + params.toString();
+
+        setTimeout(() => {
+          alert(`【${type}打刻 完了】\n打刻データを送信しました。`);
+          try {
+            liff.closeWindow();
+          } catch(e) {
+            resetButtons();
+          }
+        }, 800);
+      };
+
+      // 端末が位置情報非対応の場合
+      if (!navigator.geolocation) {
+        executeSend("", "");
+        return;
+      }
+
+      // 位置情報の取得試行
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          // 成功時：取得した座標で送信
+          executeSend(pos.coords.latitude, pos.coords.longitude);
+        },
+        (err) => {
+          console.warn("位置情報取得エラー（フォールバック実行）:", err);
+          // タイムアウトや電波圏外でも打刻自体は失敗させず空文字で送信
+          executeSend("", "");
+        },
+        {
+          enableHighAccuracy: false, // バッテリー・通信負荷を抑え測位を高速化
+          timeout: 10000,            // 10秒待機
+          maximumAge: 300000         // 直近5分以内のキャッシュ位置情報があれば即時採用
+        }
+      );
+    }
+
+    function resetButtons() {
+      document.getElementById("btn-in").disabled = false;
+      document.getElementById("btn-out").disabled = false;
+      document.getElementById("status").innerText = "ボタンを押してください";
+    }
+  </script>
+</body>
+</html>
