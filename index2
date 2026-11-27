@@ -33,7 +33,7 @@
   </div>
 
   <script>
-    const LIFF_ID = "2011339020-9RrEJ8Is";
+    const LIFF_ID = "2012838710-bsPcGAxH";
     const GAS_URL = "https://script.google.com/macros/s/AKfycbwiXUtcUfOLmI-NwIgV0MuqOFXGWf2etqZyi8tveI7OqI0wP80F8_-KvQFcbKFfBNPj/exec";
 
     let globalUserId = "";
